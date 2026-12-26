@@ -900,6 +900,14 @@ export function createResidentHouseModal({
       onVisibilityChange?.(true);
     }
     startPreviewLoop();
+    // Ensure cold-load layout completes before initial 3D frame draw
+    requestAnimationFrame(() => {
+      if (!dialogEl.open) return;
+      syncCanvasSize();
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+      }
+    });
   }
 
   function close() {

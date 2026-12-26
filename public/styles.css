@@ -1743,7 +1743,6 @@ body[data-og-capture="1"] .weave-toast {
   font-weight: 600;
   padding: 7px 8px;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .nb-tab-btn:hover:not(.is-active) {

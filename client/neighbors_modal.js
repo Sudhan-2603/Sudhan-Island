@@ -88,10 +88,18 @@ export function createNeighborsModal({
   dialogEl.addEventListener("click", onBackdropClick);
 
   const stopWorldKeys = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      return;
+    }
+    e.stopPropagation();
+  };
+  const stopWorldKeyUp = (e) => {
     if (e.key !== "Escape") e.stopPropagation();
   };
   dialogEl.addEventListener("keydown", stopWorldKeys);
-  dialogEl.addEventListener("keyup", stopWorldKeys);
+  dialogEl.addEventListener("keyup", stopWorldKeyUp);
 
   function updateTabLabels() {
     tabBtns.forEach((btn) => {
@@ -390,7 +398,7 @@ export function createNeighborsModal({
   function dispose() {
     dialogEl.removeEventListener("click", onBackdropClick);
     dialogEl.removeEventListener("keydown", stopWorldKeys);
-    dialogEl.removeEventListener("keyup", stopWorldKeys);
+    dialogEl.removeEventListener("keyup", stopWorldKeyUp);
   }
 
   return {

@@ -200,10 +200,20 @@ function syncModalPauseState() {
   engine?.setModalOpen?.(anyOpen);
 }
 
-function syncNeighborsCount(count) {
+const ISLAND_HOME_COUNT_RE =
+  /\b(house|home|cottage|villa|cabin|manor|mansion|bungalow|chalet|townhouse|residence|farmhouse|estate|chateau|palace|lodge)\b/i;
+
+function syncNeighborsCount(residentsCount) {
   if (!neighborsCountEl) return;
-  const n = Math.max(0, Math.trunc(Number(count) || 0));
-  neighborsCountEl.textContent = String(n);
+  const rCount = Math.max(0, Math.trunc(Number(residentsCount) || 0));
+  const islandHomesCount = (worldData?.creations || []).filter(
+    (c) =>
+      c &&
+      !c.isResidentHouse &&
+      c.category === "building" &&
+      ISLAND_HOME_COUNT_RE.test(`${c.name || ""} ${c.description || ""}`),
+  ).length;
+  neighborsCountEl.textContent = String(rCount + islandHomesCount);
 }
 
 async function refreshPublicResidents() {
