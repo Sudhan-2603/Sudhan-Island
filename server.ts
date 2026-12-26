@@ -11,6 +11,7 @@ import { chooseMoveWithGeminiFlashLite, validateMinigameRequest } from "./src/mi
 import { MultiplayerHub } from "./src/multiplayer_hub";
 import {
   buildSecurityHeaders,
+  isAllowedAppletOrigin,
   readBoundedJsonBody,
   resolveVisitorIdentity,
   safeLogError,
@@ -97,6 +98,20 @@ function allowTrafficIncidentReport(ipHash: string): boolean {
   return true;
 }
 
+function buildCorsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("Origin");
+  if (!origin || !isAllowedAppletOrigin(origin, request.url)) {
+    return {};
+  }
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Meadow-Client, X-Meadow-Visitor, X-Meadow-Tz",
+    Vary: "Origin",
+  };
+}
+
 function jsonResponse(
   request: Request,
   body: unknown,
@@ -112,6 +127,7 @@ function jsonResponse(
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       ...buildSecurityHeaders(isHttps),
+      ...buildCorsHeaders(request),
       ...(extraHeaders ?? {}),
     },
   });
@@ -223,6 +239,13 @@ export async function startServer(customPort?: number) {
 
   async function handleApiRequest(request: Request, env: AppEnv): Promise<Response> {
     const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(request),
+      });
+    }
 
     try {
       if (url.pathname === "/api/mp") {

@@ -6,6 +6,9 @@ import type { AppEnv } from "./env_types";
 
 const ALLOWED_STATIC_ORIGINS = new Set([
   "https://aistudio.google.com",
+  "https://island.sudhan.website",
+  "http://island.sudhan.website",
+  "https://sudhan-2603.github.io",
 ]);
 
 const EXACT_CLOUD_RUN_HOST_RE =

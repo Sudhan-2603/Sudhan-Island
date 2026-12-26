@@ -390,7 +390,7 @@ export function createMultiplayerClient(options = {}) {
     }
     if (notifyDisconnect && prevSid && typeof fetch === "function") {
       try {
-        fetch("/api/mp", {
+        fetch(`${(typeof window !== "undefined" && window.__sudhanIslandApiBase) || ""}/api/mp`, {
           method: "POST",
           keepalive: true,
           headers: {
@@ -416,7 +416,7 @@ export function createMultiplayerClient(options = {}) {
     httpPollInFlight = true;
     const batch = httpOutbox.splice(0, httpOutbox.length);
     try {
-      const res = await fetch("/api/mp", {
+      const res = await fetch(`${(typeof window !== "undefined" && window.__sudhanIslandApiBase) || ""}/api/mp`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -587,7 +587,13 @@ export function createMultiplayerClient(options = {}) {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     let socket;
     try {
-      socket = new WebSocket(`${proto}//${location.host}/ws`);
+      const apiBase = (typeof window !== "undefined" && window.__sudhanIslandApiBase) || "";
+      let wsUrl = `${proto}//${location.host}/ws`;
+      if (apiBase) {
+        const parsed = new URL(apiBase);
+        wsUrl = `${parsed.protocol === "https:" ? "wss:" : "ws:"}//${parsed.host}/ws`;
+      }
+      socket = new WebSocket(wsUrl);
     } catch {
       if (!isBackgroundProbe) startHttpFallback();
       return;

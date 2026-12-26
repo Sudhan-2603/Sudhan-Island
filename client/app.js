@@ -9,6 +9,14 @@ import {
   saveResident,
 } from "./voxel/house_system.js";
 
+const API_BASE =
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE
+    ? String(import.meta.env.VITE_API_BASE)
+    : ""
+  ).replace(/\/+$/, "");
+const apiUrl = (p) => `${API_BASE}${p}`;
+window.__sudhanIslandApiBase = API_BASE;
+
 const urlParams = new URLSearchParams(location.search);
 const isOgCapture = urlParams.get("og") === "1";
 if (isOgCapture) {
@@ -219,7 +227,7 @@ function syncNeighborsCount(residentsCount) {
 async function refreshPublicResidents() {
   if (isOgCapture) return;
   try {
-    const res = await fetch("/api/residents", {
+    const res = await fetch(apiUrl("/api/residents"), {
       headers: buildVisitorHeaders(),
     });
     if (!res.ok) return;
@@ -366,7 +374,7 @@ async function reportTrafficIncidentToObserver(incident) {
   if (nowMs - prevMs < 25_000) return;
   lastIncidentSentByVehicle.set(incident.vehicleId, nowMs);
   try {
-    await fetch("/api/traffic-incident", {
+    await fetch(apiUrl("/api/traffic-incident"), {
       method: "POST",
       headers: buildVisitorHeaders({
         "content-type": "application/json",
@@ -572,7 +580,7 @@ syncHomeSwatchDot(myResidentProfile);
 
 async function saveResidentProfile(payload, { focusAfter = true, silent = false, toastPrefix = "" } = {}) {
   try {
-    const res = await fetch("/api/resident", {
+    const res = await fetch(apiUrl("/api/resident"), {
       method: "POST",
       headers: buildVisitorHeaders({
         "content-type": "application/json",
@@ -944,7 +952,7 @@ async function pollActiveJob() {
   if (!activeJob || jobPollInFlight) return;
   jobPollInFlight = true;
   try {
-    const res = await fetch(`/api/job?id=${encodeURIComponent(activeJob.jobId)}`, {
+    const res = await fetch(apiUrl(`/api/job?id=${encodeURIComponent(activeJob.jobId)}`), {
       headers: buildVisitorHeaders(),
     });
     if (!res.ok) return;
@@ -1233,7 +1241,7 @@ sculptBtn.addEventListener("click", async () => {
   syncDockUI();
 
   try {
-    const res = await fetch("/api/build", {
+    const res = await fetch(apiUrl("/api/build"), {
       method: "POST",
       headers: buildVisitorHeaders({
         "content-type": "application/json",
@@ -1294,7 +1302,7 @@ promptInput.addEventListener("keydown", (e) => {
 
 async function refreshLiveFeeds() {
   try {
-    const res = await fetch("/api/feeds");
+    const res = await fetch(apiUrl("/api/feeds"));
     if (!res.ok) return;
     const data = await res.json();
     if (data.ok && data.feeds) {
@@ -1308,7 +1316,7 @@ async function refreshLiveFeeds() {
 async function refreshDailyEligibility() {
   if (isOgCapture || uiState === "building" || uiState === "ready") return;
   try {
-    const res = await fetch("/api/world", {
+    const res = await fetch(apiUrl("/api/world"), {
       headers: buildVisitorHeaders(),
     });
     if (!res.ok) return;
@@ -1433,7 +1441,7 @@ window.__sudhanIslandMp = mpClient;
 
 async function initWorld() {
   try {
-    const res = await fetch("/api/world", {
+    const res = await fetch(apiUrl("/api/world"), {
       headers: buildVisitorHeaders(),
     });
     if (res.ok) {
