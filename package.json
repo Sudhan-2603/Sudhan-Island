@@ -1,14 +1,14 @@
 {
-  "name": "geminisland-aistudio",
+  "name": "sudhanisland-aistudio",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "[ -d node_modules/.bin ] || bun install || npm install",
+    "predev": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || npm install",
     "dev": "tsx server.ts",
-    "prebuild": "[ -d node_modules/.bin ] || bun install || npm install",
+    "prebuild": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || npm install",
     "build": "vite build",
-    "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
+    "prelint": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || npm install",
     "lint": "tsc --noEmit",
     "start": "NODE_ENV=production tsx server.ts"
   },

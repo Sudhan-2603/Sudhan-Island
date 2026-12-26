@@ -55,6 +55,9 @@ import {
 } from "./town_planner";
 import type {
   BuildQueueJobInfo,
+  HouseConfig,
+  ResidentDetails,
+  ResidentProfileRecord,
   TrafficIncidentReason,
   TrafficIncidentRecord,
   WorldCreation,
@@ -64,6 +67,13 @@ import type {
   WorldTerrainZone,
   WorldVillager,
 } from "./types";
+import {
+  buildResidentHouseBlueprint,
+  formatResidentDescription,
+  formatResidentStatusLine,
+  sanitizeHouseConfig,
+  sanitizeResidentDetails,
+} from "../client/voxel/house_system.js";
 import {
   alignLandmarksToFrontage,
   auditAndRepairWorldSpatial,
@@ -225,6 +235,7 @@ interface PersistedWorldFile {
   totalAutoRepairs: number;
   creatorBuilds: CreatorBuildRecord[];
   telemetry: BuildTelemetrySample[];
+  residents?: ResidentProfileRecord[];
 }
 
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
@@ -271,7 +282,7 @@ export class WorldStore {
   private terrainZones: WorldTerrainZone[] = [];
   private villagers: WorldVillager[] = [];
   private baseContributorCount = 101;
-  private lastWeaveNote = "GeminIsland humming quietly in the sun.";
+  private lastWeaveNote = "SudhanIsland humming quietly in the sun.";
   private lastWeaveAt = Date.now();
   private lastWeaveCount = 0;
   private lastAuditAt = Date.now();
@@ -280,6 +291,7 @@ export class WorldStore {
 
   private creatorBuilds: CreatorBuildRecord[] = [];
   private telemetry: BuildTelemetrySample[] = [];
+  private residents: ResidentProfileRecord[] = [];
   private jobs: BuildJobRecord[] = [];
   private activeJobPromises = new Map<string, Promise<void>>();
   private integrationQueue = new Set<string>();
@@ -299,7 +311,7 @@ export class WorldStore {
     this.persistPath =
       opts.persistPath ||
       opts.getEnv().WORLD_STATE_PATH ||
-      path.join(os.tmpdir(), "geminisland-aistudio-world-v1.json");
+      path.join(os.tmpdir(), "sudhanisland-aistudio-world-v1.json");
 
     this.initFromSeedAndDisk();
   }
@@ -363,6 +375,12 @@ export class WorldStore {
         }
         if (Array.isArray(disk.telemetry)) {
           this.telemetry = disk.telemetry.slice(0, 150);
+        }
+        if (Array.isArray(disk.residents)) {
+          this.residents = disk.residents.filter(
+            (r): r is ResidentProfileRecord =>
+              Boolean(r && typeof r.residentId === "string" && typeof r.houseId === "string"),
+          );
         }
         if (typeof disk.version === "number" && disk.version > this.version) {
           this.version = disk.version;
@@ -434,6 +452,7 @@ export class WorldStore {
         totalAutoRepairs: this.totalAutoRepairs,
         creatorBuilds: this.creatorBuilds,
         telemetry: this.telemetry,
+        residents: this.residents,
       };
       const dir = path.dirname(this.persistPath);
       await fsPromises.mkdir(dir, { recursive: true });
@@ -453,7 +472,8 @@ export class WorldStore {
 
   private readBaseWorld(): Omit<WorldStateSnapshot, "myCreationId"> {
     const localDistinctCookies = new Set(this.creatorBuilds.map((cb) => cb.cookieId)).size;
-    const contributorCount = this.baseContributorCount + localDistinctCookies;
+    const residentCookies = new Set(this.residents.map((r) => r.cookieId)).size;
+    const contributorCount = this.baseContributorCount + Math.max(localDistinctCookies, residentCookies);
     const contributionCount = this.creations.filter((c) => !c.isSeed && !c.isCompanion).length;
 
     return {
@@ -465,7 +485,250 @@ export class WorldStore {
       villagers: this.villagers,
       contributorCount,
       contributionCount,
+      residentCount: this.residents.length,
       lastWeaveNote: this.lastWeaveNote,
+    };
+  }
+
+  private stripResidentCookie(r: ResidentProfileRecord): Omit<ResidentProfileRecord, "cookieId"> {
+    const { cookieId: _ignored, ...pub } = r;
+    return pub;
+  }
+
+  public lookupResident(cookieId: string): Omit<ResidentProfileRecord, "cookieId"> | null {
+    if (!cookieId) return null;
+    for (let i = this.residents.length - 1; i >= 0; i--) {
+      if (this.residents[i].cookieId === cookieId) {
+        return this.stripResidentCookie(this.residents[i]);
+      }
+    }
+    return null;
+  }
+
+  public listPublicResidents(viewerCookieId: string) {
+    return [...this.residents]
+      .sort((a, b) => (b.updatedAt || b.joinedAt || 0) - (a.updatedAt || a.joinedAt || 0))
+      .map((r) => ({
+        residentId: r.residentId,
+        houseId: r.houseId,
+        houseName: r.house.houseName,
+        ownerName: r.details.name,
+        role: r.details.role,
+        city: r.details.city,
+        bio: r.details.bio,
+        favoriteColor: r.details.favoriteColor,
+        hobbies: r.details.hobbies,
+        houseStyle: r.house.style,
+        houseSize: r.house.size,
+        doorColor: r.house.doorColor,
+        wallColor: r.house.wallColor,
+        roofColor: r.house.roofColor,
+        x: r.x,
+        z: r.z,
+        joinedAt: r.joinedAt,
+        updatedAt: r.updatedAt,
+        isMine: Boolean(viewerCookieId && r.cookieId === viewerCookieId),
+      }));
+  }
+
+  public upsertResidentHouse(input: {
+    cookieId: string;
+    detailsRaw: Record<string, unknown>;
+    houseRaw: Record<string, unknown>;
+    reqX?: number | null;
+    reqZ?: number | null;
+    relocate?: boolean;
+  }):
+    | {
+        ok: true;
+        isNew: boolean;
+        resident: Omit<ResidentProfileRecord, "cookieId">;
+        creation: WorldCreation;
+        world: WorldStateSnapshot;
+      }
+    | { ok: false; status: 400; error: string } {
+    const details = sanitizeResidentDetails(input.detailsRaw) as ResidentDetails;
+    if (!details.name) {
+      return { ok: false, status: 400, error: "Please enter your name to join SudhanIsland." };
+    }
+    const house = sanitizeHouseConfig(
+      input.houseRaw,
+      details.name,
+      details.favoriteColor,
+    ) as HouseConfig;
+
+    const policyText = [details.name, details.role, details.city, details.bio, house.houseName]
+      .filter(Boolean)
+      .join(" · ");
+    const policyRes = checkIslandContentPolicy(policyText);
+    if (!policyRes.allowed) {
+      return { ok: false, status: 400, error: policyRes.reason };
+    }
+
+    const now = Date.now();
+    const existingIdx = this.residents.findIndex((r) => r.cookieId === input.cookieId);
+    const existing = existingIdx >= 0 ? this.residents[existingIdx] : null;
+    const isNew = !existing;
+    const residentId =
+      existing?.residentId ||
+      `res-${nodeCrypto.createHash("sha256").update(input.cookieId || String(now)).digest("hex").slice(0, 10)}`;
+    const houseId = existing?.houseId || `house-${residentId}`;
+    const revision = (existing?.revision || 0) + 1;
+
+    const rawBp = buildResidentHouseBlueprint(house, details.name, details, revision);
+    const blueprint = normalizeAndGroundBlueprint(
+      rawBp as unknown as Record<string, unknown>,
+      house.houseName,
+      { skipAutoRepair: true, keepPlinth: true, contextText: house.houseName },
+    );
+    blueprint.revision = revision;
+    blueprint.name = house.houseName;
+    blueprint.description = formatResidentDescription(details, house);
+
+    const newRadius = getCreationFootprintRadius(
+      blueprint.scaleClass,
+      blueprint.stats?.footprintX ?? 16,
+      blueprint.stats?.footprintZ ?? 16,
+    );
+    const baseWorld = this.readBaseWorld();
+    const hasReqSpot =
+      typeof input.reqX === "number" &&
+      Number.isFinite(input.reqX) &&
+      typeof input.reqZ === "number" &&
+      Number.isFinite(input.reqZ);
+
+    let px: number;
+    let pz: number;
+    if (hasReqSpot) {
+      [px, pz] = this.chooseMeadowSpot(
+        input.reqX,
+        input.reqZ,
+        "building",
+        newRadius,
+        baseWorld,
+        houseId,
+        blueprint.scaleClass,
+        house.houseName,
+      );
+    } else if (
+      existing &&
+      !input.relocate &&
+      this.isSpotClear(existing.x, existing.z, "building", newRadius, baseWorld, houseId, true)
+    ) {
+      px = existing.x;
+      pz = existing.z;
+    } else {
+      [px, pz] = this.chooseMeadowSpot(
+        null,
+        null,
+        "building",
+        newRadius,
+        baseWorld,
+        houseId,
+        blueprint.scaleClass,
+        house.houseName,
+      );
+    }
+
+    const description = formatResidentDescription(details, house);
+    const statusLine = formatResidentStatusLine(details, house);
+    const existingCreationIdx = this.creations.findIndex((c) => c.id === houseId);
+    const createdAt = existingCreationIdx >= 0 ? this.creations[existingCreationIdx].createdAt : now;
+
+    const draftCreation: WorldCreation = {
+      id: houseId,
+      name: house.houseName,
+      description,
+      creatorPrompt: `${details.name}'s custom ${house.style} house`,
+      category: "building",
+      scaleClass: blueprint.scaleClass,
+      x: px,
+      z: pz,
+      yaw: existing?.yaw ?? 0,
+      blueprint,
+      behavior: {
+        type: "landmark",
+        facingYaw: existing?.yaw ?? 0,
+        activity: "home",
+        statusLine,
+      },
+      liveFeed: null,
+      integratedLevel: 1,
+      createdAt,
+      updatedAt: now,
+      isResidentHouse: true,
+      residentId,
+      residentSummary: {
+        name: details.name,
+        role: details.role,
+        city: details.city,
+        bio: details.bio,
+        favoriteColor: details.favoriteColor,
+        hobbies: details.hobbies,
+        houseStyle: house.style,
+        houseSize: house.size,
+      },
+    };
+
+    const computedYaw =
+      existing && !hasReqSpot && !input.relocate
+        ? existing.yaw
+        : computeIntelligentBuildingYaw(draftCreation, this.paths) ?? existing?.yaw ?? 0;
+    draftCreation.yaw = computedYaw;
+    if (draftCreation.behavior.type === "landmark") {
+      draftCreation.behavior.facingYaw = computedYaw;
+    }
+
+    if (existingCreationIdx >= 0) {
+      this.creations[existingCreationIdx] = draftCreation;
+    } else {
+      this.creations.push(draftCreation);
+    }
+
+    const record: ResidentProfileRecord = {
+      residentId,
+      cookieId: input.cookieId,
+      houseId,
+      details,
+      house,
+      x: px,
+      z: pz,
+      yaw: computedYaw,
+      revision,
+      joinedAt: existing?.joinedAt || now,
+      updatedAt: now,
+    };
+
+    if (existingIdx >= 0) {
+      this.residents[existingIdx] = record;
+    } else {
+      this.residents.push(record);
+    }
+
+    this.version += 1;
+    this.lastWeaveNote = isNew
+      ? `Welcome ${details.name}! Arranged ${house.houseName} on SudhanIsland.`
+      : `${details.name} updated ${house.houseName}.`;
+    this.schedulePersist();
+
+    const updatedBase = this.readBaseWorld();
+    this.onBroadcast({
+      type: "world_updated",
+      world: updatedBase,
+      creation: draftCreation,
+    });
+
+    return {
+      ok: true,
+      isNew,
+      resident: this.stripResidentCookie(record),
+      creation: draftCreation,
+      world: {
+        ...updatedBase,
+        myCreationId: this.lookupTodayCreation(input.cookieId, formatDayKeyInTz(now, "UTC")),
+        myResident: this.stripResidentCookie(record),
+        myActiveJob: this.lookupActiveJobForCookie(input.cookieId, formatDayKeyInTz(now, "UTC")),
+      },
     };
   }
 
@@ -483,10 +746,12 @@ export class WorldStore {
   public getWorldSnapshot(cookieId: string, dayKey: string): WorldStateSnapshot {
     const base = this.readBaseWorld();
     const myCreationId = this.lookupTodayCreation(cookieId, dayKey);
+    const myResident = this.lookupResident(cookieId);
     const myActiveJob = !myCreationId ? this.lookupActiveJobForCookie(cookieId, dayKey) : null;
     return {
       ...base,
       myCreationId,
+      myResident,
       myActiveJob,
     };
   }
@@ -770,7 +1035,7 @@ export class WorldStore {
         : null;
       const isSafetyRejection =
         typeof rawErrMsg === "string" &&
-        /^(I cannot|That creation doesn't fit|Let's keep (?:our shared meadow|GeminIsland)|GeminIsland is a welcoming|Please try creating something family-friendly)/i.test(
+        /^(I cannot|That creation doesn't fit|Let's keep (?:our shared meadow|SudhanIsland|GeminIsland)|(?:SudhanIsland|GeminIsland) is a welcoming|Please try creating something family-friendly)/i.test(
           rawErrMsg.trim(),
         );
       return {
@@ -1054,7 +1319,7 @@ export class WorldStore {
         ok: false,
         status: 429,
         retryAfterSec: 20,
-        error: "The GeminIsland build queue is full right now — please try again in 20 seconds.",
+        error: "The SudhanIsland build queue is full right now — please try again in 20 seconds.",
       };
     }
 

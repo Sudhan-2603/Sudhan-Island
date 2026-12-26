@@ -1,4 +1,4 @@
-// GeminIsland — In-World 3D Voxel Mini-Games & Interactive Contraptions Engine.
+// SudhanIsland — In-World 3D Voxel Mini-Games & Interactive Contraptions Engine.
 // Pure 3D micro-voxel boards, game pieces, physics arcs, AI opponents, and WebAudio synthesis.
 // All invisible raycast hit-boxes live exclusively on Three.js Layer 2 so GTAO / ShadowMap / RenderPass
 // never draw phantom shadows or extra draw calls.
@@ -197,8 +197,8 @@ async function requestGeminiFlashLiteMove(payload, fallbackValidMoves) {
         headers: {
           "content-type": "application/json",
           "x-meadow-client": "1",
-          ...(typeof window.__geminIslandVisitorHeaders === "function"
-            ? window.__geminIslandVisitorHeaders()
+          ...(typeof window.__sudhanIslandVisitorHeaders === "function"
+            ? window.__sudhanIslandVisitorHeaders()
             : {}),
         },
         body: JSON.stringify(payload),

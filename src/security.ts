@@ -1,4 +1,7 @@
 import nodeCrypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { AppEnv } from "./env_types";
 
 const ALLOWED_STATIC_ORIGINS = new Set([
@@ -28,11 +31,26 @@ function getRuntimeHmacSecret(env?: AppEnv): string {
     const seed = env?.GEMINI_API_KEY?.trim();
     if (seed) {
       runtimeHmacSecret = nodeCrypto
-        .createHmac("sha256", "geminisland-visitor-hmac-v1")
+        .createHmac("sha256", "sudhanisland-visitor-hmac-v1")
         .update(seed)
         .digest("hex");
     } else {
-      runtimeHmacSecret = nodeCrypto.randomBytes(32).toString("hex");
+      // Persist local dev HMAC secret in tmpdir so server restarts don't invalidate visitor tokens or duplicate houses
+      const keyPath = path.join(os.tmpdir(), "sudhanisland-local-hmac.key");
+      try {
+        if (fs.existsSync(keyPath)) {
+          const saved = fs.readFileSync(keyPath, "utf8").trim();
+          if (/^[0-9a-f]{64}$/i.test(saved)) {
+            runtimeHmacSecret = saved;
+          }
+        }
+        if (!runtimeHmacSecret) {
+          runtimeHmacSecret = nodeCrypto.randomBytes(32).toString("hex");
+          fs.writeFileSync(keyPath, runtimeHmacSecret, { encoding: "utf8", mode: 0o600 });
+        }
+      } catch {
+        runtimeHmacSecret = nodeCrypto.randomBytes(32).toString("hex");
+      }
     }
   }
   return runtimeHmacSecret || "fallback-secret";
@@ -111,17 +129,29 @@ export function safeLogWarn(
   );
 }
 
-export function isAllowedAppletOrigin(origin: string): boolean {
+function isLoopbackHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+export function isAllowedAppletOrigin(origin: string, requestUrl?: string): boolean {
   if (!origin || origin === "null") {
     return false;
   }
   if (ALLOWED_STATIC_ORIGINS.has(origin)) return true;
   try {
     const parsed = new URL(origin);
+    const hostname = parsed.hostname.toLowerCase();
+    // Allow exact same-origin requests when running locally on loopback (localhost / 127.0.0.1 / ::1)
+    if (requestUrl && isLoopbackHostname(hostname) && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+      const reqParsed = new URL(requestUrl);
+      if (isLoopbackHostname(reqParsed.hostname) && parsed.origin === reqParsed.origin) {
+        return true;
+      }
+    }
     if (parsed.protocol !== "https:") {
       return false;
     }
-    const hostname = parsed.hostname.toLowerCase();
     if (
       hostname === "ai.studio" ||
       hostname.endsWith(".ai.studio") ||
@@ -142,7 +172,7 @@ export function isAllowedAppletOrigin(origin: string): boolean {
 export function verifyMutationSecurity(request: Request): string | null {
   const origin = request.headers.get("Origin");
   if (origin !== null) {
-    if (!isAllowedAppletOrigin(origin)) {
+    if (!isAllowedAppletOrigin(origin, request.url)) {
       return "Invalid request origin.";
     }
   } else {
@@ -170,7 +200,7 @@ export function verifyMutationSecurity(request: Request): string | null {
 export function verifyWebSocketOrigin(request: Request): string | null {
   const origin = request.headers.get("Origin");
   if (origin !== null) {
-    if (!isAllowedAppletOrigin(origin)) {
+    if (!isAllowedAppletOrigin(origin, request.url)) {
       return "Disallowed WebSocket Origin.";
     }
     return null;

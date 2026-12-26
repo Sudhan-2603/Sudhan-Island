@@ -1,7 +1,7 @@
 /**
  * Adaptive Build Telemetry & Survival-Conditional ETA Micro-Engine
  *
- * Learns from real completed GeminIsland builds persisted in WorldDO SQLite (`build_telemetry`),
+ * Learns from real completed SudhanIsland builds persisted in WorldDO SQLite (`build_telemetry`),
  * stratified by prompt/image complexity and recency-weighted so recent Gemini API speed shifts
  * adapt within a few builds.
  *
@@ -187,7 +187,7 @@ function buildFeatureDistribution(
     points.push({ ms: normalizedMs, w: recencyW * affinityW });
   }
 
-  // Smoothly fade cold-start priors out as real GeminIsland telemetry rows accumulate
+  // Smoothly fade cold-start priors out as real SudhanIsland telemetry rows accumulate
   const priorUnitWeight = Math.max(0.06, 1 / (1 + cleanHistory.length * 0.55));
   const priorList = PRIOR_TOTAL_SAMPLES[features.complexity] || PRIOR_TOTAL_SAMPLES.standard;
   const imageBump = features.hasImage ? 1.12 : 1.0;

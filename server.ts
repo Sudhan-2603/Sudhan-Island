@@ -61,6 +61,24 @@ function allowMinigameMove(ipHash: string): boolean {
   return true;
 }
 
+const residentBuckets = new Map<string, { windowStart: number; count: number }>();
+function allowResidentUpdate(ipHash: string): boolean {
+  const now = Date.now();
+  if (residentBuckets.size > 1024) {
+    for (const [k, b] of residentBuckets.entries()) {
+      if (now - b.windowStart > 60_000) residentBuckets.delete(k);
+    }
+  }
+  const cur = residentBuckets.get(ipHash);
+  if (!cur || now - cur.windowStart > 60_000) {
+    residentBuckets.set(ipHash, { windowStart: now, count: 1 });
+    return true;
+  }
+  if (cur.count >= 45) return false;
+  cur.count++;
+  return true;
+}
+
 const incidentBuckets = new Map<string, { windowStart: number; count: number }>();
 function allowTrafficIncidentReport(ipHash: string): boolean {
   const now = Date.now();
@@ -221,6 +239,89 @@ export async function startServer(customPort?: number) {
         }
         const syncRes = mpHub.handleHttpSync(parsed.data);
         return jsonResponse(request, syncRes, 200);
+      }
+
+      if (url.pathname === "/api/residents") {
+        if (request.method !== "GET") {
+          return jsonResponse(request, { ok: false, error: "Method not allowed." }, 405);
+        }
+        const id = await resolveVisitorIdentity(request, env);
+        const residents = worldStore.listPublicResidents(id.cookieId);
+        return jsonResponse(
+          request,
+          { ok: true, residents, count: residents.length, visitorToken: id.visitorToken },
+          200,
+          id.setCookieHeader ? { "Set-Cookie": id.setCookieHeader } : undefined,
+        );
+      }
+
+      if (url.pathname === "/api/resident") {
+        const id = await resolveVisitorIdentity(request, env);
+        const cookieHeaders = id.setCookieHeader ? { "Set-Cookie": id.setCookieHeader } : undefined;
+        if (request.method === "GET") {
+          const resident = worldStore.lookupResident(id.cookieId);
+          return jsonResponse(
+            request,
+            { ok: true, resident, visitorToken: id.visitorToken },
+            200,
+            cookieHeaders,
+          );
+        }
+        if (request.method !== "POST") {
+          return jsonResponse(request, { ok: false, error: "Method not allowed." }, 405);
+        }
+        const csrfErr = verifyMutationSecurity(request);
+        if (csrfErr) {
+          return jsonResponse(request, { ok: false, error: csrfErr }, 403);
+        }
+        if (!allowResidentUpdate(id.ipHash)) {
+          return jsonResponse(request, { ok: false, error: "Too many updates — wait a moment." }, 429);
+        }
+        const parsedBody = await readBoundedJsonBody(request, 16_384);
+        if (!parsedBody.ok) {
+          return jsonResponse(request, { ok: false, error: parsedBody.error }, parsedBody.status);
+        }
+        const body = parsedBody.data;
+        const detailsRaw =
+          body.details && typeof body.details === "object" && !Array.isArray(body.details)
+            ? (body.details as Record<string, unknown>)
+            : body;
+        const houseRaw =
+          body.house && typeof body.house === "object" && !Array.isArray(body.house)
+            ? (body.house as Record<string, unknown>)
+            : {};
+        const reqX = typeof body.x === "number" && Number.isFinite(body.x) ? body.x : null;
+        const reqZ = typeof body.z === "number" && Number.isFinite(body.z) ? body.z : null;
+        const relocate = body.relocate === true;
+
+        const saved = worldStore.upsertResidentHouse({
+          cookieId: id.cookieId,
+          detailsRaw,
+          houseRaw,
+          reqX,
+          reqZ,
+          relocate,
+        });
+        if (!saved.ok) {
+          return jsonResponse(request, { ok: false, error: saved.error }, saved.status, cookieHeaders);
+        }
+        return jsonResponse(
+          request,
+          {
+            ok: true,
+            isNew: saved.isNew,
+            resident: saved.resident,
+            creation: saved.creation,
+            world: {
+              ...saved.world,
+              myCreationId: worldStore.lookupTodayCreation(id.cookieId, id.dayKey),
+              myActiveJob: worldStore.getWorldSnapshot(id.cookieId, id.dayKey).myActiveJob,
+            },
+            visitorToken: id.visitorToken,
+          },
+          200,
+          cookieHeaders,
+        );
       }
 
       if (url.pathname === "/api/world") {
@@ -495,7 +596,7 @@ export async function startServer(customPort?: number) {
       root: __dirname,
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer },
+        ws: { server: httpServer },
         allowedHosts: true,
       },
       appType: "spa",
@@ -552,7 +653,7 @@ export async function startServer(customPort?: number) {
   const listenPort = customPort ?? PORT;
   await new Promise<void>((resolve) => {
     httpServer.listen(listenPort, HOST, () => {
-      console.log(`GeminIsland server listening on http://${HOST}:${listenPort}`);
+      console.log(`SudhanIsland server listening on http://${HOST}:${listenPort}`);
       resolve();
     });
   });

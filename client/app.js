@@ -1,6 +1,13 @@
 import { createMeadowWorldEngine } from "./voxel/meadow_engine.js";
 import { createCharacterBuilderController } from "./character_builder.js";
 import { createMultiplayerClient } from "./multiplayer_client.js";
+import { createResidentHouseModal } from "./resident_house_modal.js";
+import { createNeighborsModal } from "./neighbors_modal.js";
+import {
+  HOUSE_LABELS,
+  loadSavedResident,
+  saveResident,
+} from "./voxel/house_system.js";
 
 const urlParams = new URLSearchParams(location.search);
 const isOgCapture = urlParams.get("og") === "1";
@@ -49,6 +56,12 @@ const recenterBtn = document.getElementById("recenter-btn");
 const recenterCompass = document.getElementById("recenter-compass");
 const avatarBtn = document.getElementById("avatar-btn");
 const avatarSwatchDot = document.getElementById("avatar-swatch-dot");
+const homeBtn = document.getElementById("home-btn");
+const homeSwatchDot = document.getElementById("home-swatch-dot");
+const residentDialog = document.getElementById("resident-dialog");
+const neighborsBtn = document.getElementById("neighbors-btn");
+const neighborsCountEl = document.getElementById("neighbors-count");
+const neighborsDialog = document.getElementById("neighbors-dialog");
 const onlinePill = document.getElementById("online-pill");
 const onlineCountEl = document.getElementById("online-count");
 const interactPromptBtn = document.getElementById("interact-prompt");
@@ -66,7 +79,10 @@ const walkJoyRight = document.getElementById("walk-joy-right");
 
 // UI states: "idle" | "picking" | "composing" | "building" | "ready" | "placed"
 let uiState = "idle";
+let pickIntent = "build"; // "build" | "house"
+let pendingHouseRadius = 4.2;
 let myCreationId = null;
+let myResidentProfile = loadSavedResident();
 let readyCreation = null;
 let worldData = null;
 let selectedImageDataUrl = null;
@@ -78,7 +94,7 @@ let activeJob = null;
 let jobPollInterval = null;
 let jobPollInFlight = false;
 
-const VISITOR_STORAGE_KEY = "geminisland_visitor_token_v1";
+const VISITOR_STORAGE_KEY = "sudhanisland_visitor_token_v1";
 let cachedVisitorToken = (() => {
   try {
     return typeof localStorage !== "undefined" ? localStorage.getItem(VISITOR_STORAGE_KEY) : null;
@@ -117,7 +133,7 @@ function buildVisitorHeaders(extra = {}) {
   }
   return headers;
 }
-window.__geminIslandVisitorHeaders = buildVisitorHeaders;
+window.__sudhanIslandVisitorHeaders = buildVisitorHeaders;
 
 function showToast(text, durationMs = 4200) {
   if (!text || isOgCapture) return;
@@ -163,12 +179,79 @@ function stopJobTracking() {
 
 let engine = null;
 let characterBuilder = null;
+let residentModal = null;
+let neighborsModal = null;
+let publicResidents = [];
 let mpClient = null;
 let activeInteractionPrompt = null;
 let lastAvatarDialogCloseMs = -1000;
+let lastResidentDialogCloseMs = -1000;
+let lastNeighborsDialogCloseMs = -1000;
 let currentCamMode = "pan";
 let sawTouchInput = false;
 let joyPointerId = null;
+
+function syncModalPauseState() {
+  const anyOpen = Boolean(
+    characterBuilder?.isOpen?.() ||
+      residentModal?.isOpen?.() ||
+      neighborsModal?.isOpen?.(),
+  );
+  engine?.setModalOpen?.(anyOpen);
+}
+
+function syncNeighborsCount(count) {
+  if (!neighborsCountEl) return;
+  const n = Math.max(0, Math.trunc(Number(count) || 0));
+  neighborsCountEl.textContent = String(n);
+}
+
+async function refreshPublicResidents() {
+  if (isOgCapture) return;
+  try {
+    const res = await fetch("/api/residents", {
+      headers: buildVisitorHeaders(),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.visitorToken) storeVisitorToken(data.visitorToken);
+    if (data?.ok && Array.isArray(data.residents)) {
+      publicResidents = data.residents;
+      syncNeighborsCount(publicResidents.length);
+      neighborsModal?.setData({
+        residents: publicResidents,
+        worldCreations: worldData?.creations || [],
+      });
+    }
+  } catch {
+    // ignore transient network errors
+  }
+}
+
+function syncHomeSwatchDot(profile) {
+  if (!homeSwatchDot) return;
+  const col =
+    profile?.house?.doorColor ||
+    profile?.details?.favoriteColor ||
+    "#df5246";
+  homeSwatchDot.style.backgroundColor = col;
+}
+
+function formatResidentCardLines(creation) {
+  const rs = creation?.residentSummary;
+  if (!rs) return null;
+  const titleBits = [rs.name];
+  if (rs.role) titleBits.push(rs.role);
+  if (rs.city) titleBits.push(rs.city);
+  const styleLabel = HOUSE_LABELS[rs.houseStyle] || "House";
+  const extraBits = [];
+  if (rs.hobbies?.length) extraBits.push(rs.hobbies.join(", "));
+  if (rs.bio) extraBits.push(rs.bio);
+  return {
+    badge: `${titleBits.join(" · ")} (${styleLabel})`,
+    detail: extraBits.join(" — ") || creation.description || "",
+  };
+}
 
 function syncAvatarSwatchDot(app) {
   if (!avatarSwatchDot || !app || typeof app !== "object") return;
@@ -306,19 +389,45 @@ engine = createMeadowWorldEngine(
         return;
       }
       hoverName.textContent = creation.name;
+      const resInfo = creation.isResidentHouse ? formatResidentCardLines(creation) : null;
       if (reading?.summary) {
         hoverFeed.textContent = reading.summary;
+        hoverFeed.hidden = false;
+      } else if (resInfo?.badge) {
+        hoverFeed.textContent = resInfo.badge;
         hoverFeed.hidden = false;
       } else {
         hoverFeed.hidden = true;
       }
-      hoverStatus.textContent = creation.description || creation.behavior?.statusLine || "";
+      hoverStatus.textContent = resInfo
+        ? resInfo.detail
+        : creation.description || creation.behavior?.statusLine || "";
       hoverCard.style.left = `${clientX}px`;
       hoverCard.style.top = `${clientY}px`;
       hoverCard.hidden = false;
     },
     onSelectCreation(creation, reading) {
       if (!creation || isOgCapture) return;
+      if (
+        creation.isResidentHouse &&
+        myResidentProfile?.houseId &&
+        creation.id === myResidentProfile.houseId
+      ) {
+        hoverCard.hidden = true;
+        resetWalkJoystick();
+        engine?.releaseWalkPointerLock?.();
+        residentModal?.open({
+          mode: "customize",
+          tab: "house",
+          initialProfile: myResidentProfile,
+        });
+        return;
+      }
+      const resInfo = creation.isResidentHouse ? formatResidentCardLines(creation) : null;
+      if (resInfo) {
+        showToast(`${creation.name} · ${resInfo.badge}${resInfo.detail ? ` — ${resInfo.detail}` : ""}`, 5200);
+        return;
+      }
       const baseDesc = creation.description || creation.behavior?.statusLine || "";
       const detail = reading?.summary
         ? baseDesc
@@ -332,6 +441,21 @@ engine = createMeadowWorldEngine(
       showToast(message);
     },
     onPickGroundSpot(x, z) {
+      if (pickIntent === "house" && myResidentProfile) {
+        pickIntent = "build";
+        uiState = myCreationId ? "placed" : "idle";
+        syncDockUI();
+        void saveResidentProfile(
+          {
+            details: myResidentProfile.details,
+            house: myResidentProfile.house,
+            x,
+            z,
+          },
+          { focusAfter: true, toastPrefix: "Moved" },
+        );
+        return;
+      }
       chosenSpot = { x, z };
       uiState = "composing";
       syncDockUI();
@@ -399,8 +523,8 @@ engine = createMeadowWorldEngine(
   { ogMode: isOgCapture },
 );
 
-window.__geminIslandCam = () => engine.getCameraState();
-window.__geminIslandEngine = engine;
+window.__sudhanIslandCam = () => engine.getCameraState();
+window.__sudhanIslandEngine = engine;
 
 interactPromptBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -424,6 +548,7 @@ characterBuilder = createCharacterBuilderController({
 avatarDialog?.addEventListener("close", () => {
   lastAvatarDialogCloseMs = performance.now();
   avatarBtn?.blur();
+  syncModalPauseState();
   queueMicrotask(() => avatarBtn?.blur());
 });
 
@@ -433,6 +558,164 @@ avatarDialog?.querySelector('[data-cb-action="wave"]')?.addEventListener("click"
 });
 
 syncAvatarSwatchDot(engine?.getLocalAppearance?.() || characterBuilder?.getAppearance?.());
+syncHomeSwatchDot(myResidentProfile);
+
+async function saveResidentProfile(payload, { focusAfter = true, silent = false, toastPrefix = "" } = {}) {
+  try {
+    const res = await fetch("/api/resident", {
+      method: "POST",
+      headers: buildVisitorHeaders({
+        "content-type": "application/json",
+        "x-meadow-client": "1",
+      }),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data?.visitorToken) storeVisitorToken(data.visitorToken);
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data?.error || "Could not save your house right now." };
+    }
+
+    myResidentProfile = saveResident(data.resident);
+    syncHomeSwatchDot(myResidentProfile);
+
+    if (data.world) {
+      worldData = data.world;
+      engine?.applyWorldSnapshot?.(worldData);
+    }
+
+    // Sync visitor display name (and initial shirt/favorite color) to avatar + multiplayer
+    const curApp = engine?.getLocalAppearance?.() || characterBuilder?.getAppearance?.() || {};
+    const nextApp = {
+      ...curApp,
+      name: (myResidentProfile.details.name || "").slice(0, 16),
+      ...(data.isNew && myResidentProfile.details.favoriteColor
+        ? { topColor: myResidentProfile.details.favoriteColor }
+        : {}),
+    };
+    engine?.setLocalAppearance?.(nextApp);
+    characterBuilder?.setAppearance?.(nextApp);
+    syncAvatarSwatchDot(nextApp);
+    mpClient?.sendProfile?.(nextApp);
+
+    if (focusAfter && myResidentProfile.houseId) {
+      setTimeout(() => {
+        engine?.focusCreationById?.(myResidentProfile.houseId, { forceAerial: true });
+      }, 120);
+    }
+    void refreshPublicResidents();
+    if (!silent) {
+      const hName = myResidentProfile.house.houseName;
+      const msg =
+        toastPrefix === "Moved"
+          ? `Moved ${hName} to your new spot!`
+          : data.isNew
+            ? `Welcome, ${myResidentProfile.details.name}! ${hName} is ready on SudhanIsland.`
+            : `Updated ${hName}!`;
+      showToast(msg, 4800);
+    }
+    return { ok: true, resident: myResidentProfile };
+  } catch {
+    return { ok: false, error: "Network hiccup while saving your house — try again." };
+  }
+}
+
+residentModal = createResidentHouseModal({
+  dialogEl: residentDialog,
+  onSave: (data) => saveResidentProfile(data, { focusAfter: true }),
+  onLocateMine(houseId) {
+    hoverCard.hidden = true;
+    engine?.focusCreationById?.(houseId, { forceAerial: true });
+    showToast(`Flying to ${myResidentProfile?.house?.houseName || "your house"}!`);
+  },
+  onVisibilityChange() {
+    syncModalPauseState();
+  },
+  onRequestMovePlot({ size }) {
+    hoverCard.hidden = true;
+    resetWalkJoystick();
+    engine?.releaseWalkPointerLock?.();
+    if (engine?.isFirstPerson?.()) {
+      engine.setDragMode("pan");
+    }
+    pickIntent = "house";
+    pendingHouseRadius = size === "large" ? 5.2 : size === "small" ? 3.1 : 4.2;
+    uiState = "picking";
+    syncDockUI();
+    showToast("Click anywhere on SudhanIsland to move your house.", 3600);
+  },
+});
+
+residentDialog?.addEventListener("close", () => {
+  lastResidentDialogCloseMs = performance.now();
+  homeBtn?.blur();
+  syncModalPauseState();
+});
+
+neighborsModal = createNeighborsModal({
+  dialogEl: neighborsDialog,
+  onRefresh: refreshPublicResidents,
+  onVisibilityChange() {
+    syncModalPauseState();
+  },
+  onCustomizeMine() {
+    if (myResidentProfile) {
+      residentModal?.open({
+        mode: "customize",
+        tab: "house",
+        initialProfile: myResidentProfile,
+      });
+    } else {
+      residentModal?.open({ mode: "welcome", tab: "details" });
+    }
+    syncModalPauseState();
+  },
+  onVisitHouse(target) {
+    if (!target?.id) return;
+    hoverCard.hidden = true;
+    engine?.focusCreationById?.(target.id, { forceAerial: true });
+    const desc = [target.summary, target.bio].filter(Boolean).join(" — ");
+    showToast(desc ? `Visiting ${target.name} · ${desc}` : `Visiting ${target.name}`, 5200);
+  },
+});
+
+neighborsDialog?.addEventListener("close", () => {
+  lastNeighborsDialogCloseMs = performance.now();
+  neighborsBtn?.blur();
+  syncModalPauseState();
+});
+
+neighborsBtn?.addEventListener("click", () => {
+  if (isOgCapture) return;
+  neighborsBtn?.blur();
+  hoverCard.hidden = true;
+  resetWalkJoystick();
+  engine?.releaseWalkPointerLock?.();
+  neighborsModal?.setData({
+    residents: publicResidents,
+    worldCreations: worldData?.creations || [],
+  });
+  neighborsModal?.open({ tab: "residents" });
+  syncModalPauseState();
+});
+
+homeBtn?.addEventListener("click", () => {
+  if (isOgCapture) return;
+  homeBtn?.blur();
+  hoverCard.hidden = true;
+  resetWalkJoystick();
+  engine?.releaseWalkPointerLock?.();
+  if (myResidentProfile) {
+    residentModal?.open({
+      mode: "customize",
+      tab: "house",
+      initialProfile: myResidentProfile,
+    });
+  } else {
+    residentModal?.open({ mode: "welcome", tab: "details" });
+  }
+  syncModalPauseState();
+});
 
 avatarBtn?.addEventListener("click", () => {
   if (isOgCapture) return;
@@ -441,6 +724,7 @@ avatarBtn?.addEventListener("click", () => {
   resetWalkJoystick();
   engine?.releaseWalkPointerLock?.();
   characterBuilder?.open(engine?.getLocalAppearance?.());
+  syncModalPauseState();
 });
 
 walkEscHintBtn?.addEventListener("click", () => {
@@ -449,7 +733,9 @@ walkEscHintBtn?.addEventListener("click", () => {
   walkEscHintBtn.blur();
 });
 
-window.__geminIslandCharacterBuilder = characterBuilder;
+window.__sudhanIslandCharacterBuilder = characterBuilder;
+window.__sudhanIslandResidentModal = residentModal;
+window.__sudhanIslandNeighborsModal = neighborsModal;
 
 camPanBtn?.addEventListener("click", () => {
   engine.setDragMode("pan");
@@ -591,13 +877,20 @@ function syncDockUI() {
   }
 
   switch (uiState) {
-    case "picking":
+    case "picking": {
       pickSpotPill.hidden = false;
+      const pickSpan = pickSpotPill.querySelector("span");
+      if (pickSpan) {
+        pickSpan.textContent =
+          pickIntent === "house" ? "Click where to place your house" : "Click where to add";
+      }
       engine.setSpotPickerState({
         mode: "picking",
-        ...(chosenSpot ? { x: chosenSpot.x, z: chosenSpot.z } : {}),
+        ...(pickIntent === "house" ? { radius: pendingHouseRadius } : {}),
+        ...(chosenSpot && pickIntent !== "house" ? { x: chosenSpot.x, z: chosenSpot.z } : {}),
       });
       break;
+    }
     case "composing":
       bottomBuilder.hidden = false;
       engine.setPreviewPrompt(promptInput.value);
@@ -721,6 +1014,7 @@ addBtn.addEventListener("click", () => {
     return;
   }
   hoverCard.hidden = true;
+  pickIntent = "build";
   engine.setPreviewPrompt(promptInput.value);
   uiState = "picking";
   syncDockUI();
@@ -728,7 +1022,8 @@ addBtn.addEventListener("click", () => {
 
 cancelPickBtn.addEventListener("click", () => {
   chosenSpot = null;
-  uiState = "idle";
+  pickIntent = "build";
+  uiState = myCreationId ? "placed" : "idle";
   syncDockUI();
 });
 
@@ -748,9 +1043,17 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (
       characterBuilder?.isOpen?.() ||
+      residentModal?.isOpen?.() ||
+      neighborsModal?.isOpen?.() ||
       (avatarDialog &&
         (avatarDialog.open || (e.target instanceof Node && avatarDialog.contains(e.target)))) ||
-      performance.now() - lastAvatarDialogCloseMs < 80
+      (residentDialog &&
+        (residentDialog.open || (e.target instanceof Node && residentDialog.contains(e.target)))) ||
+      (neighborsDialog &&
+        (neighborsDialog.open || (e.target instanceof Node && neighborsDialog.contains(e.target)))) ||
+      performance.now() - lastAvatarDialogCloseMs < 80 ||
+      performance.now() - lastResidentDialogCloseMs < 80 ||
+      performance.now() - lastNeighborsDialogCloseMs < 80
     ) {
       return;
     }
@@ -758,7 +1061,8 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       hideError();
       chosenSpot = null;
-      uiState = "idle";
+      pickIntent = "build";
+      uiState = myCreationId ? "placed" : "idle";
       syncDockUI();
     } else if (engine.isFirstPerson()) {
       e.preventDefault();
@@ -1062,6 +1366,7 @@ function handleWorldMessage(msg) {
       syncDockUI();
     }
     refreshLiveFeeds();
+    void refreshPublicResidents();
 
     if (
       msg.type === "creation_placed" &&
@@ -1069,7 +1374,7 @@ function handleWorldMessage(msg) {
       msg.creation.id !== myCreationId &&
       uiState !== "building"
     ) {
-      showToast(`Someone added "${msg.creation.name}" to GeminIsland!`, 4200);
+      showToast(`Someone added "${msg.creation.name}" to SudhanIsland!`, 4200);
     }
   }
 }
@@ -1114,7 +1419,7 @@ if (!isOgCapture) {
   });
 }
 
-window.__geminIslandMp = mpClient;
+window.__sudhanIslandMp = mpClient;
 
 async function initWorld() {
   try {
@@ -1125,7 +1430,31 @@ async function initWorld() {
       worldData = await res.json();
       if (worldData?.visitorToken) storeVisitorToken(worldData.visitorToken);
       myCreationId = worldData.myCreationId || myCreationId || null;
+
+      if (worldData.myResident?.details?.name) {
+        myResidentProfile = saveResident(worldData.myResident);
+        syncHomeSwatchDot(myResidentProfile);
+      } else if (myResidentProfile?.details?.name && !isOgCapture) {
+        // Restore previously saved resident & house onto server if server restarted cleanly
+        void saveResidentProfile(
+          {
+            details: myResidentProfile.details,
+            house: myResidentProfile.house,
+            ...(typeof myResidentProfile.x === "number" && typeof myResidentProfile.z === "number"
+              ? { x: myResidentProfile.x, z: myResidentProfile.z }
+              : {}),
+          },
+          { focusAfter: false, silent: true },
+        );
+      }
+
       engine.applyWorldSnapshot(worldData);
+      syncNeighborsCount(worldData.residentCount || 0);
+      neighborsModal?.setData({
+        residents: publicResidents,
+        worldCreations: worldData.creations || [],
+      });
+      void refreshPublicResidents();
       if (!isOgCapture) {
         if (myCreationId) {
           uiState = "placed";
@@ -1135,6 +1464,15 @@ async function initWorld() {
         } else {
           uiState = "idle";
           syncDockUI();
+        }
+
+        // First-time visitor: ask for their details and help them arrange their customizable house!
+        if (!myResidentProfile && !worldData.myResident) {
+          setTimeout(() => {
+            if (!residentModal?.isOpen?.()) {
+              residentModal?.open({ mode: "welcome", tab: "details" });
+            }
+          }, 550);
         }
       }
     }

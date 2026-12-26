@@ -1,9 +1,9 @@
-// GeminIsland — Endless Sunlit Voxel World Engine.
+// SudhanIsland — Endless Sunlit Voxel World Engine.
 // Features:
 //  - Multi-biome voxel turf ground shader (clover meadow, sandy shore, misty moss, volcanic basalt w/ glowing magma cracks, snow frost, stone plaza, autumn grove, desert mesa) — 0 extra draw calls, 0 Z-fighting
 //  - 6 distinct path styles (asphalt road, winding dirt trail, cobblestone lane, timber boardwalk, volcanic ember trail, stepping flagstones)
 //  - Dynamic multi-scale 3D plot stake & construction scaffolding (tiny 1.4m up to colossal 22m+ volcano plots)
-//  - Physical 3D GeminIsland Contributor Signboard + optional live API micro-badges
+//  - Physical 3D SudhanIsland Contributor Signboard + optional live API micro-badges
 //  - Camera-tracking texel-snapped 4096^2 PCF golden-hour shadows + GTAO + UnrealBloom + ACESFilmic + SMAA
 
 import * as THREE from "three";
@@ -71,7 +71,7 @@ export function getIslandCliffFactor(theta) {
 }
 
 /**
- * Signed distance (in meters) inward from the flat buildable GeminIsland plateau rim.
+ * Signed distance (in meters) inward from the flat buildable SudhanIsland plateau rim.
  * `> 0` is on the flat buildable island plateau (`y = 0`); `0` is the coastal crest;
  * `< 0` slopes down through sandy beaches & terraced coastal cliffs into the ocean.
  */
@@ -378,17 +378,17 @@ function createContributorSignboard(maxAniso = 4) {
     }
 
     ctx.fillStyle = "#6b4f35";
-    ctx.font = "800 30px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
+    ctx.font = "800 30px 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("GEMINISLAND", 256, 66);
+    ctx.fillText("SUDHANISLAND", 256, 66);
 
     ctx.fillStyle = "#18211b";
-    ctx.font = "800 104px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
+    ctx.font = "800 104px 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillText(String(n), 256, 148);
 
     ctx.fillStyle = "#267043";
-    ctx.font = "800 29px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
+    ctx.font = "800 29px 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillText(n === 1 ? "CONTRIBUTION" : "CONTRIBUTIONS", 256, 220);
 
     tex.needsUpdate = true;
@@ -501,6 +501,32 @@ const SKY_BANNER_GLYPHS = {
     "##...###",
     "##....##",
   ],
+  U: [
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "#######",
+    ".#####.",
+  ],
+  H: [
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "#######",
+    "#######",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+    "##...##",
+  ],
   S: [
     ".#####.",
     "#######",
@@ -557,15 +583,15 @@ const SKY_BANNER_GLYPHS = {
 
 function createFloatingSkyBanner() {
   const group = new THREE.Group();
-  const text = "GEMINISLAND";
+  const text = "SUDHANISLAND";
   const voxScale = 0.56;
   const letterGapCols = 2.1;
 
   // Curated Hollywood-sign-meets-sky-whimsy vertical & depth stagger per letter
-  const staggerOffsetsY = [0.72, -0.82, 1.08, -0.56, 0.88, -0.94, 0.66, -0.78, 1.12, -0.58, 0.82];
-  const staggerOffsetsZ = [0.35, -0.42, 0.48, -0.28, 0.38, -0.46, 0.32, -0.38, 0.44, -0.32, 0.36];
-  const baseRolls = [-0.038, 0.032, -0.026, 0.041, -0.03, 0.036, -0.034, 0.028, -0.036, 0.031, -0.028];
-  const baseYaws = [0.04, -0.025, 0.03, -0.032, 0.024, -0.028, 0.032, -0.024, 0.028, -0.03, 0.036];
+  const staggerOffsetsY = [0.72, -0.82, 1.08, -0.56, 0.88, -0.94, 0.66, -0.78, 1.12, -0.58, 0.82, -0.68];
+  const staggerOffsetsZ = [0.35, -0.42, 0.48, -0.28, 0.38, -0.46, 0.32, -0.38, 0.44, -0.32, 0.36, -0.3];
+  const baseRolls = [-0.038, 0.032, -0.026, 0.041, -0.03, 0.036, -0.034, 0.028, -0.036, 0.031, -0.028, 0.034];
+  const baseYaws = [0.04, -0.025, 0.03, -0.032, 0.024, -0.028, 0.032, -0.024, 0.028, -0.03, 0.036, -0.026];
 
   const chars = text.split("");
   let totalCols = 0;
@@ -828,7 +854,7 @@ function drawFeedBadgeCanvas(canvas, reading) {
   ctx.fill();
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = "700 40px -apple-system, BlinkMacSystemFont, 'Inter', sans-serif";
+  ctx.font = "700 40px 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillText(String(reading.badge || "").slice(0, 20), 74, h / 2 + 2);
@@ -1044,7 +1070,7 @@ function buildEndlessGrassMaterial(uniforms) {
         }`,
       );
   };
-  mat.customProgramCacheKey = () => "geminisland-island-biomes-v9";
+  mat.customProgramCacheKey = () => "sudhanisland-island-biomes-v9";
   return mat;
 }
 
@@ -1556,10 +1582,11 @@ function buildMeadowBushMesh(variant = 0) {
 function computeBlueprintSignature(bp) {
   if (!bp) return "";
   const opsSig = (bp.ops || []).map((o) => o.op).join(",");
+  const palSig = bp.palette ? Object.entries(bp.palette).sort().map(([k, v]) => `${k}=${v}`).join(",") : "";
   const partsSig = (bp.parts || [])
     .map((p) => `${p.name}:${p.kind}:${p.phase || 0}:${(p.pivot || []).join(",")}:${(p.ops || []).length}`)
     .join("|");
-  return `${bp.category || ""}:${bp.scaleClass || ""}:${bp.interaction?.kind || ""}:${bp.stats?.voxels || 0}:${opsSig}#${partsSig}`;
+  return `${bp.revision || 0}:${bp.category || ""}:${bp.scaleClass || ""}:${bp.interaction?.kind || ""}:${bp.stats?.voxels || 0}:${opsSig}#${palSig}#${partsSig}`;
 }
 
 function isDualTransitCreation(creation) {
@@ -3251,7 +3278,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
   rim.position.set(-85, 70, -90);
   scene.add(rim);
 
-  // Sculpted 3D GeminIsland Plateau + Beaches/Cliffs + Sunlit Surrounding Ocean
+  // Sculpted 3D SudhanIsland Plateau + Beaches/Cliffs + Sunlit Surrounding Ocean
   const grassUniforms = {
     uTime: { value: 0 },
     uFocusXZ: { value: new THREE.Vector2(0, 0) },
@@ -3837,7 +3864,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
       z: CITY_SIGN_POS[1],
       data: {
         id: "__city_sign__",
-        name: "GeminIsland Sign",
+        name: "SudhanIsland Sign",
         description: `Timber town signboard displaying ${n} ${n === 1 ? "contribution" : "contributions"} (${total} total builds on the island).`,
         behavior: {
           statusLine: `${n} ${n === 1 ? "contribution" : "contributions"} · ${total} creations`,
@@ -4479,8 +4506,12 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
       seenIds.add(c.id);
       const existing = creationEntities.get(c.id);
       if (existing) {
+        const prevGroup = existing.group;
         existing.onInteractiveEvent = callbacks.onInteractiveEvent || null;
         existing.rebuildBehavior(c, creationsGroup);
+        if (existing.group !== prevGroup) {
+          markSceneListsDirty();
+        }
         existing.setLiveFeedReading(liveFeedsById[c.id] || null, maxAniso);
       } else {
         newSpecs.push({ c, idx });
@@ -4598,6 +4629,10 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
     const mode = next?.mode || "hidden";
     if (mode !== "hidden") {
       cancelIntroSweep("pan");
+    }
+    if (typeof next?.radius === "number" && Number.isFinite(next.radius)) {
+      previewPlotRadius = Math.max(1.6, Math.min(12, next.radius));
+      plotMarker.setPlotRadius(previewPlotRadius);
     }
     let nx = typeof next?.x === "number" ? next.x : spotState.x;
     let nz = typeof next?.z === "number" ? next.z : spotState.z;
@@ -6440,11 +6475,22 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
     }
   }
 
-  function focusCreationById(id) {
+  function focusCreationById(id, options = {}) {
     const ent = ensureCreationBuilt(id);
     if (!ent) return;
     highlightedId = id;
     ent.triggerEyeSpinFlourish?.();
+    if (options?.forceAerial) {
+      if (introSweep.active) {
+        cancelIntroSweep("pan");
+      }
+      if (fp.active) {
+        if (interiorSystem.isInside()) exitCurrentBuilding();
+        if (interiorSystem.isRiding()) hopOffCurrentVehicle();
+        if (interiorSystem.isSitting()) interiorSystem.standUp();
+        setDragMode("pan");
+      }
+    }
     if (fp.active) {
       if (interiorSystem.isInside()) {
         exitCurrentBuilding();
@@ -6550,11 +6596,29 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
     frameTick: 0,
   };
 
+  let modalPaused = false;
+  let lastModalRenderNow = 0;
+
+  function setModalOpen(isOpen) {
+    modalPaused = Boolean(isOpen);
+    if (modalPaused) {
+      lastModalRenderNow = 0;
+    }
+  }
+
   function animate(now) {
     requestAnimationFrame(animate);
     if (!ogMode && document.visibilityState === "hidden") {
       lastNow = now;
       return;
+    }
+    // Gently throttle blurred background rendering while a modal dialog covers the viewport
+    if (!ogMode && modalPaused && lastModalRenderNow > 0 && now - lastModalRenderNow < 450) {
+      lastNow = now;
+      return;
+    }
+    if (modalPaused) {
+      lastModalRenderNow = now;
     }
 
     const rawDeltaMs = now - lastNow;
@@ -7106,7 +7170,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
         const walkStart = orbitStart + introSweep.orbitDurSec;
 
         if (introSweep.elapsed < panStart) {
-          // Stage 0: Hold close on the GeminIsland Contributions Sign
+          // Stage 0: Hold close on the SudhanIsland Contributions Sign
           cam.tx = introSweep.fromTx;
           cam.ty = introSweep.fromTy;
           cam.tz = introSweep.fromTz;
@@ -7444,8 +7508,8 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
 
     if (ogMode && currentWorld) {
       ogSettledFrames++;
-      if (ogSettledFrames >= 6 && !window.__geminIslandOgReady) {
-        window.__geminIslandOgReady = true;
+      if (ogSettledFrames >= 6 && !window.__sudhanIslandOgReady) {
+        window.__sudhanIslandOgReady = true;
       }
     }
   }
@@ -7477,6 +7541,7 @@ export function createMeadowWorldEngine(canvas, callbacks = {}, options = {}) {
     setSpotPickerState,
     setPreviewPrompt,
     focusCreationById,
+    setModalOpen,
     focusOn,
     setCameraPose,
     recenterCamera,

@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { Vox, buildVoxelMesh } from "./vox.js";
 
-export const AVATAR_STORAGE_KEY = "geminisland_avatar_v1";
+export const AVATAR_STORAGE_KEY = "sudhanisland_avatar_v1";
 
 export const AVATAR_OPTIONS = Object.freeze({
   skinColors: Object.freeze([
@@ -1315,7 +1315,7 @@ function createNameplateSprite(rawName) {
   canvas.width = 160;
   canvas.height = 56;
   const ctx = canvas.getContext("2d");
-  const labelFont = "600 28px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif";
+  const labelFont = "600 28px 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif";
 
   let tex = null;
   const mat = new THREE.SpriteMaterial({

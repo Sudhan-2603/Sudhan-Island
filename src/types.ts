@@ -121,6 +121,7 @@ export interface BlueprintInteraction {
 
 export interface VoxelBlueprint {
   version: 1;
+  revision?: number;
   name: string;
   description: string;
   category: CreationCategory;
@@ -201,6 +202,54 @@ export interface BlueprintAmendment {
   upsertParts?: VoxelPart[];
 }
 
+export interface ResidentDetails {
+  name: string;
+  role: string;
+  city: string;
+  bio: string;
+  contact?: string;
+  favoriteColor: string;
+  hobbies: string[];
+}
+
+export interface ResidentPublicSummary {
+  name: string;
+  role: string;
+  city: string;
+  bio: string;
+  favoriteColor: string;
+  hobbies: string[];
+  houseStyle: string;
+  houseSize: ScaleClass;
+}
+
+export interface HouseConfig {
+  houseName: string;
+  style: "cottage" | "modern" | "townhouse" | "cabin" | "mediterranean" | "tower";
+  size: "small" | "medium" | "large";
+  roofStyle: "gable" | "pyramid" | "flat" | "aframe";
+  windowStyle: "classic" | "tall" | "arch" | "panoramic";
+  wallColor: string;
+  roofColor: string;
+  doorColor: string;
+  trimColor: string;
+  extras: string[];
+}
+
+export interface ResidentProfileRecord {
+  residentId: string;
+  cookieId: string;
+  houseId: string;
+  details: ResidentDetails;
+  house: HouseConfig;
+  x: number;
+  z: number;
+  yaw: number;
+  revision: number;
+  joinedAt: number;
+  updatedAt: number;
+}
+
 export interface WorldCreation {
   id: string;
   name: string;
@@ -216,9 +265,13 @@ export interface WorldCreation {
   liveFeed?: LiveFeedSpec | null;
   integratedLevel: number;
   createdAt: number;
+  updatedAt?: number;
   isSeed?: boolean;
   isCompanion?: boolean;
   companionOfId?: string;
+  isResidentHouse?: boolean;
+  residentId?: string;
+  residentSummary?: ResidentPublicSummary;
 }
 
 export type PathKind =
@@ -302,7 +355,9 @@ export interface WorldStateSnapshot {
   villagers: WorldVillager[];
   contributorCount: number;
   contributionCount?: number;
+  residentCount?: number;
   myCreationId: string | null;
+  myResident?: Omit<ResidentProfileRecord, "cookieId"> | null;
   myActiveJob?: BuildQueueJobInfo | null;
   lastWeaveNote: string;
 }
