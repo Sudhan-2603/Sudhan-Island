@@ -142,10 +142,19 @@ export function isAllowedAppletOrigin(origin: string, requestUrl?: string): bool
   try {
     const parsed = new URL(origin);
     const hostname = parsed.hostname.toLowerCase();
-    // Allow exact same-origin requests when running locally on loopback (localhost / 127.0.0.1 / ::1)
-    if (requestUrl && isLoopbackHostname(hostname) && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+    // Allow exact same-origin requests on deployed HTTPS hosts (Render, Railway, custom domains)
+    // and local loopback hosts (localhost / 127.0.0.1 / ::1), while blocking all cross-origin CSRF.
+    if (requestUrl) {
       const reqParsed = new URL(requestUrl);
-      if (isLoopbackHostname(reqParsed.hostname) && parsed.origin === reqParsed.origin) {
+      if (parsed.protocol === "https:" && parsed.origin === reqParsed.origin) {
+        return true;
+      }
+      if (
+        isLoopbackHostname(hostname) &&
+        isLoopbackHostname(reqParsed.hostname) &&
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.origin === reqParsed.origin
+      ) {
         return true;
       }
     }
